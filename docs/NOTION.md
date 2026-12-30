@@ -8,7 +8,7 @@
 
 **技术：** Electron、React、TypeScript、Vite、Node SQLite、Vitest、Playwright CDP、electron-builder。
 
-**远程状态：** 未创建 GitHub 仓库；未 push；未同步 Notion。需要所有者明确批准。
+**远程状态：** GitHub 私有仓库已创建，`main` 已 push，`v1.0.0` Release 已发布；Notion 尚未同步。
 
 ## 核心能力
 
@@ -22,7 +22,8 @@
 - [x] 三平台 CI 配置
 - [ ] macOS/Linux 真实验收
 - [ ] 代码审批与重构
-- [ ] 远程发布（待批准）
+- [x] GitHub 私有仓库与 `v1.0.0` Release
+- [ ] Notion 远程同步（待批准）
 
 ## 关键决策
 

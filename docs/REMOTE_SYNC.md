@@ -1,4 +1,15 @@
-# 远程同步计划（尚未执行）
+# 远程同步与发布记录
+
+## 已完成：GitHub v1.0.0
+
+- 仓库：`https://github.com/WasHereZero/codex-orca-switchboard`
+- 可见性：**Private**
+- 分支：`main`
+- Release：`v1.0.0`
+- 资产：源码 ZIP、Windows x64 NSIS 安装版、Windows x64 portable 便携版。
+- Notion：未同步；仍需指定目标工作区并单独批准。
+
+以下约束和检查项继续适用于后续远程操作。
 
 ## 当前约束
 
