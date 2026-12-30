@@ -27,9 +27,10 @@ Electron main
   │     ├── config.toml 精确字段修改
   │     ├── ORCA 活跃线程读取
   │     ├── Codex state_5.sqlite 事务
-  │     ├── rollout session_meta 修改
+  │     ├── rollout session_meta 原位 provider 修改
+  │     ├── 已停止 Codex app-server 的安全重载
   │     └── QCode Responses API 实测
-  └── 原子写入、备份与失败回滚
+  └── 配置原子写入、备份与失败补偿回滚
 ```
 
 ### 目录职责
@@ -52,6 +53,8 @@ Electron main
 6. **无隐式远程行为**：不得自动创建仓库、push、上传备份或添加遥测。
 7. **失败不留下半套状态**：rollout 或配置写入失败时恢复已改文件，数据库事务回滚。
 8. **重复应用幂等**：没有差异时不创建新备份、不写文件。
+9. **原位修改 rollout**：只改首行 provider，不用 rename 替换 JSONL；回滚也不得用旧文件覆盖新追加的历史。
+10. **运行时安全重载**：仅处理已停止回复的 Codex `app-server`；终止前必须核验进程身份，无法确认时只警告，不得按 PID 强行结束。
 
 ## 4. 写入顺序与回滚
 
@@ -59,10 +62,11 @@ Electron main
 2. 枚举已登记 ORCA Codex 会话，按 native thread ID 对照 Codex 数据库。
 3. 计算配置差异和可迁移线程；无差异直接返回。
 4. 备份配置、受影响 rollout；使用 SQLite Online Backup API 备份数据库。
-5. 逐个原子替换 rollout 第一行 `session_meta`，其余字节保持不变。
+5. 逐个原位修改 rollout 第一行 `session_meta` 的 provider，其余字节和文件身份保持不变。
 6. 开启 SQLite `BEGIN IMMEDIATE`，更新线程 provider。
 7. 原子替换配置，再提交数据库事务。
-8. 任一步失败：回滚事务、恢复原配置和已改 rollout。
+8. 任一步失败：回滚事务、恢复原配置，并把已改 rollout 的 provider 改回原值。
+9. 提交成功后，核验并重载已停止回复的 Codex `app-server`；重载失败不撤销已提交的 provider 修改，但必须显示警告。
 
 这是一套跨文件补偿机制，不是硬件级原子事务。进程被强制终止时仍可能需要从最近备份人工恢复，后续重构可考虑加入 journal。
 

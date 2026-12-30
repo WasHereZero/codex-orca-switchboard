@@ -12,6 +12,7 @@ export interface ThreadInfo {
   updatedAt: number
   state: string
   running: boolean
+  runtimePid: number | null
 }
 
 export interface SwitchboardStatus {
@@ -51,6 +52,8 @@ export interface ApplyResult {
   message: string
   changedThreads: number
   skippedRunning: ThreadInfo[]
+  restartedRuntimes: number
+  runtimeWarning?: string
   backupDir?: string
   status: SwitchboardStatus
 }

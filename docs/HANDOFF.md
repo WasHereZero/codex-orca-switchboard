@@ -9,20 +9,20 @@
 ## 已验证事实
 
 - TypeScript 严格类型检查通过。
-- 6 个 Vitest 隔离测试通过。
+- 9 个 Vitest 隔离测试通过。
 - Electron 生产构建通过。
 - 2 个 Playwright Electron CDP 端到端测试通过，分别覆盖源码生产构建和打包后的 Windows EXE，均使用真实 IPC 和临时数据库。
 - CDP 测试断言真实 Codex 配置哈希在测试前后不变。
 - Windows unpacked、NSIS 安装版和 portable 便携版均已生成，两个 EXE 使用独立文件名。
 - 官方 npm 安全审计在锁定修补版间接依赖后为 0 vulnerabilities；随后完整类型、单元和 CDP 测试再次通过。
-- 新版对真实状态做过一次只读 CDP 检查：QCode、44 条 custom、0 条 openai；未点击应用或写入配置。
-- 旧版本此前已完成真实 QCode 修复；跨平台新版本轮不做真实配置写入，只进行隔离写入测试和真实只读检查。
+- 1.0.1 已完成真实 Windows 生产迁移：3 条已停止回复的官方残留会话切到 QCode，2 个驻留 Codex 子进程安全重载，官方残留变为 0；原 ORCA 会话随后成功回复。
+- 已补充 rollout 文件占用、文件身份与历史保持、`open` 回合保护以及非 Codex 进程保护测试；详细案例见 `docs/TROUBLESHOOTING.md`。
 
 ## 当前未验证
 
 - macOS/Linux 真实构建和启动，只有路径测试及三平台 CI 配置。
 - Windows 安装版和便携版尚未进行人工安装/启动验收；打包后的 win-unpacked EXE 已通过 CDP 测试。
-- 新版连接真实 ORCA 会话后的生产切换；为了避免影响原工程，本轮未执行。
+- macOS/Linux 的真实生产迁移尚未验证；Windows 1.0.1 已完成上述真实案例验证。
 - 安装包签名、公证和自动更新。
 
 ## 交接给其他 AI

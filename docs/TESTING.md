@@ -13,12 +13,12 @@
 | 命令 | 覆盖 | 本地结果 |
 | --- | --- | --- |
 | `npm run typecheck` | 全部 TypeScript 严格类型检查 | 通过 |
-| `npm run test:unit` | 6 项隔离测试 | 6/6 通过 |
+| `npm run test:unit` | 9 项隔离测试 | 9/9 通过 |
 | `npm run build` | main、preload、renderer 生产构建 | 通过 |
 | `npm run test:e2e` | 源码版与打包 EXE 的 Electron CDP + 真实 IPC/UI | 2/2 通过 |
 | `npm run pack` | Windows unpacked 打包 | 通过 |
 | `npm run dist` | Windows NSIS 安装版与 portable 便携版分别生成 | 通过 |
-| 生产 Electron 只读 CDP 检查 | 真实状态读取，无点击、无写入 | QCode；custom 44；openai 0 |
+| Windows 真实生产迁移 | 3 条已停止回复的官方残留会话迁移到 QCode | 2 个驻留 Codex 子进程安全重载；官方残留 0；原 ORCA 会话随后成功回复 |
 | `npm ci --registry=https://registry.npmjs.org` | 官方地址锁文件、干净可复现安装 | 348 packages；0 vulnerabilities |
 | `npm audit --registry=https://registry.npmjs.org` | 全部直接与间接依赖 | 0 vulnerabilities |
 
@@ -32,8 +32,11 @@
 6. 后一个 rollout 元数据异常时，前一个已修改 rollout 被恢复，数据库和配置不变。
 7. 状态 API 和测试 API 返回值不包含伪 Key。
 8. Windows/macOS/Linux ORCA 路径解析符合平台约定。
+9. rollout 在另一文件句柄保持打开时仍能原位修改，文件身份和首行后的历史不变，不遗留临时替换文件。
+10. 已停止回复的 Codex `app-server` 会安全重载；`open` 回合被视为运行中并跳过。
+11. 非 Codex 或无法确认身份的进程不会被终止，并返回手动重载警告。
 
-其中第 1、2、3、7、8 项部分合并在同一个测试用例中，因此测试计数为 6，而不是断言数量。
+其中部分断言合并在同一个测试用例中，因此测试计数为 9，而不是断言数量。
 
 ## Electron CDP 测试
 

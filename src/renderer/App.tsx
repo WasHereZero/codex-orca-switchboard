@@ -60,8 +60,9 @@ export default function App() {
       setToken('')
       const skipped = result.skippedRunning.length
       const suffix = skipped ? `\n跳过 ${skipped} 条正在运行的线程。` : ''
+      const warning = result.runtimeWarning ? `\n注意：${result.runtimeWarning}` : ''
       const backup = result.backupDir ? `\n备份：${result.backupDir}` : ''
-      setNotice({ kind: 'ok', text: `${result.message}${suffix}${backup}` })
+      setNotice({ kind: result.runtimeWarning ? 'work' : 'ok', text: `${result.message}${suffix}${warning}${backup}` })
     } catch (error) {
       setNotice({ kind: 'error', text: `应用失败：${messageOf(error)}` })
     } finally {
@@ -128,10 +129,10 @@ export default function App() {
             <div className="field"><label htmlFor="api-key">API Key（留空沿用当前 Key）</label><input id="api-key" type="password" value={token} onChange={(event) => setToken(event.target.value)} spellCheck={false} autoComplete="new-password" placeholder="仅在需要更换 Key 时填写" /></div>
           </div>}
 
-          <label className="check-row"><input type="checkbox" checked={migrate} onChange={(event) => setMigrate(event.target.checked)} /><span><strong>同步迁移现有 ORCA Codex 会话</strong><br />同时修改 Codex 数据库和 rollout provider 标记，操作前自动备份。</span></label>
+          <label className="check-row"><input type="checkbox" checked={migrate} onChange={(event) => setMigrate(event.target.checked)} /><span><strong>同步迁移现有 ORCA Codex 会话</strong><br />原位修改 rollout 和 Codex 数据库，操作前自动备份；迁移后自动重启已停止回复的 Codex 子进程。</span></label>
           <div className="actions"><button className="btn btn-primary" onClick={apply} disabled={busy || !status}>一键应用</button><button className="btn" onClick={refresh} disabled={busy}>刷新状态</button></div>
           {notice && <div className={`notice show ${notice.kind}`} role="status">{notice.text}</div>}
-          <p className="fine-print">切换只修改 provider，不修改模型、推理强度、业务任务或项目源码。正在运行的线程需结束后再次应用。</p>
+          <p className="fine-print">切换只修改 provider，不修改模型、推理强度、业务任务或项目源码。正在回复的线程会跳过；已停止回复的线程迁移后自动重载。</p>
         </section>
 
         <aside className="card">

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SwitchboardService, PanelError } from '../../src/main/switchboard'
 import { defaultOrcaDb } from '../../src/main/paths'
@@ -14,6 +14,14 @@ function providerOf(id: string): string {
   const db = new DatabaseSync(fixture.stateDb, { readOnly: true })
   try {
     return String((db.prepare('SELECT model_provider FROM threads WHERE id = ?').get(id) as { model_provider: string }).model_provider)
+  } finally { db.close() }
+}
+
+function rolloutPathOf(id: string): string {
+  const db = new DatabaseSync(fixture.stateDb, { readOnly: true })
+  try {
+    const row = db.prepare('SELECT rollout_path FROM threads WHERE id = ?').get(id) as { rollout_path: string }
+    return row.rollout_path
   } finally { db.close() }
 }
 
@@ -59,6 +67,59 @@ describe('SwitchboardService isolated integration', () => {
     expect(readdirSync(join(fixture.codexHome, 'backups'))).toHaveLength(1)
     expect(second.backupDir).toBeUndefined()
     expect(first.backupDir).toBeDefined()
+  })
+
+  it('patches an open rollout in place without replacing the file or changing its history', async () => {
+    fixture.addThread({ id: 'locked' })
+    const path = rolloutPathOf('locked')
+    const before = statSync(path)
+    const beforeTail = readFileSync(path, 'utf8').split('\n').slice(1).join('\n')
+    const heldOpen = openSync(path, 'r+')
+    try {
+      const service = new SwitchboardService({ env: fixture.env })
+      const result = await service.apply({ target: 'qcode', migrate: true })
+      expect(result.changedThreads).toBe(1)
+      expect(providerOf('locked')).toBe('custom')
+      expect(rolloutProvider('locked')).toBe('custom')
+      const after = statSync(path)
+      expect(after.dev).toBe(before.dev)
+      expect(after.ino).toBe(before.ino)
+      expect(readFileSync(path, 'utf8').split('\n').slice(1).join('\n')).toBe(beforeTail)
+      expect(readdirSync(fixture.root).filter((name) => name.includes('.switchboard-'))).toEqual([])
+    } finally {
+      closeSync(heldOpen)
+    }
+  })
+
+  it('restarts a settled Codex app-server and treats open turns as running', async () => {
+    fixture.addThread({ id: 'settled', runtimePid: 4321 })
+    fixture.addThread({ id: 'open', state: 'open', runtimePid: 5678 })
+    const stopped: number[] = []
+    const service = new SwitchboardService({
+      env: fixture.env,
+      describeProcess: async () => 'codex.exe -c hooks app-server',
+      stopProcess: async (pid) => { stopped.push(pid) },
+    })
+    const result = await service.apply({ target: 'qcode', migrate: true })
+    expect(stopped).toEqual([4321])
+    expect(result.restartedRuntimes).toBe(1)
+    expect(result.skippedRunning.map((item) => item.threadId)).toEqual(['open'])
+    expect(providerOf('settled')).toBe('custom')
+    expect(providerOf('open')).toBe('openai')
+  })
+
+  it('never stops an unrecognized process and reports a reload warning', async () => {
+    fixture.addThread({ id: 'settled', runtimePid: 9999 })
+    const stopped: number[] = []
+    const service = new SwitchboardService({
+      env: fixture.env,
+      describeProcess: async () => 'Orca.exe daemon-entry.js',
+      stopProcess: async (pid) => { stopped.push(pid) },
+    })
+    const result = await service.apply({ target: 'qcode', migrate: true })
+    expect(stopped).toEqual([])
+    expect(result.restartedRuntimes).toBe(0)
+    expect(result.runtimeWarning).toContain('未能自动重启')
   })
 
   it('rejects an official switch before writing when login is absent', async () => {

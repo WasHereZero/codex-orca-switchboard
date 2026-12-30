@@ -1,7 +1,9 @@
 import { DatabaseSync, backup } from 'node:sqlite'
+import { execFile } from 'node:child_process'
 import { constants, existsSync } from 'node:fs'
-import { access, copyFile, chmod, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { access, copyFile, chmod, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { parse } from 'smol-toml'
 import type {
   ApplyRequest,
@@ -12,8 +14,10 @@ import type {
 } from '../shared/types'
 import { resolvePaths, type AppPaths } from './paths'
 
+const execFileAsync = promisify(execFile)
 const TARGETS = { qcode: 'custom', official: 'openai' } as const
-const RUNNING_STATES = new Set(['running', 'working', 'replying', 'queued', 'started', 'in_progress'])
+const PROVIDERS = new Set(['openai', 'custom'])
+const RUNNING_STATES = new Set(['open', 'running', 'working', 'replying', 'queued', 'started', 'in_progress'])
 
 interface CodexConfig {
   model_provider?: string
@@ -31,6 +35,8 @@ interface ServiceOptions {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   fetchImpl?: typeof fetch
+  describeProcess?: (pid: number) => Promise<string>
+  stopProcess?: (pid: number) => Promise<void>
 }
 
 interface OrcaRow {
@@ -149,15 +155,38 @@ function outputText(data: unknown): string {
   return chunks.join('\n')
 }
 
+async function describeNativeProcess(pid: number, platform: NodeJS.Platform): Promise<string> {
+  if (platform === 'win32') {
+    const command = `Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}" | Select-Object Name, ExecutablePath, CommandLine | ConvertTo-Json -Compress`
+    const { stdout } = await execFileAsync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command], {
+      timeout: 5000,
+      windowsHide: true,
+      maxBuffer: 1024 * 1024,
+      encoding: 'utf8',
+    })
+    return String(stdout).trim()
+  }
+  const { stdout } = await execFileAsync('ps', ['-p', String(pid), '-o', 'comm=', '-o', 'args='], {
+    timeout: 5000,
+    maxBuffer: 1024 * 1024,
+    encoding: 'utf8',
+  })
+  return String(stdout).trim()
+}
+
 export class SwitchboardService {
   private readonly env: NodeJS.ProcessEnv
   private readonly platform: NodeJS.Platform
   private readonly fetchImpl: typeof fetch
+  private readonly describeProcess: (pid: number) => Promise<string>
+  private readonly stopProcess: (pid: number) => Promise<void>
 
   constructor(options: ServiceOptions = {}) {
     this.env = options.env || process.env
     this.platform = options.platform || process.platform
     this.fetchImpl = options.fetchImpl || globalThis.fetch
+    this.describeProcess = options.describeProcess || ((pid) => describeNativeProcess(pid, this.platform))
+    this.stopProcess = options.stopProcess || (async (pid) => { process.kill(pid, 'SIGTERM') })
   }
 
   private paths(): AppPaths {
@@ -197,6 +226,8 @@ export class SwitchboardService {
         const record = asRecord(JSON.parse(row.record_json))
         const lastTurn = asRecord(record.lastTurn)
         const state = typeof lastTurn.state === 'string' ? lastTurn.state : ''
+        const ownerProcess = asRecord(asRecord(record.lease).ownerProcess)
+        const runtimePid = Number(ownerProcess.pid)
         result.push({
           sessionId: row.session_id,
           threadId: row.adopted_native_id,
@@ -208,6 +239,7 @@ export class SwitchboardService {
           updatedAt: Number(thread.updated_at || 0),
           state,
           running: RUNNING_STATES.has(state.toLowerCase()),
+          runtimePid: Number.isInteger(runtimePid) && runtimePid > 0 ? runtimePid : null,
         })
       }
       return result.sort((a, b) => b.updatedAt - a.updatedAt)
@@ -284,20 +316,68 @@ export class SwitchboardService {
   }
 
   private async updateRollout(path: string, threadId: string, target: string): Promise<boolean> {
-    const text = await readFile(path, 'utf8')
-    const newline = text.indexOf('\n')
-    const first = newline < 0 ? text : text.slice(0, newline)
-    const rest = newline < 0 ? '' : text.slice(newline)
-    const root = asRecord(JSON.parse(first))
-    const payload = asRecord(root.payload)
-    if (root.type !== 'session_meta' || payload.id !== threadId) {
-      throw new PanelError(`线程 ${threadId} 的 rollout 元数据不匹配`)
+    if (!PROVIDERS.has(target)) throw new PanelError(`不支持的目标 provider：${target}`)
+    const handle = await open(path, 'r+')
+    try {
+      const head = Buffer.alloc(131072)
+      const { bytesRead } = await handle.read(head, 0, head.length, 0)
+      const newline = head.indexOf(0x0a)
+      const firstBuffer = head.subarray(0, newline >= 0 ? newline : bytesRead)
+      const first = firstBuffer.toString('utf8').replace(/\r$/, '')
+      const root = asRecord(JSON.parse(first))
+      const payload = asRecord(root.payload)
+      if (root.type !== 'session_meta' || payload.id !== threadId) {
+        throw new PanelError(`线程 ${threadId} 的 rollout 元数据不匹配`)
+      }
+      const current = String(payload.model_provider || '')
+      if (current === target) return false
+      if (!PROVIDERS.has(current)) throw new PanelError(`线程 ${threadId} 使用不支持的 provider：${current}`)
+
+      const match = /"model_provider"\s*:\s*"(openai|custom)"/.exec(first)
+      if (!match || match[1] !== current) {
+        throw new PanelError(`线程 ${threadId} 的首行缺少可安全修改的 provider 字段`)
+      }
+      const quotedCurrent = `"${current}"`
+      const valueInLine = match.index + match[0].lastIndexOf(quotedCurrent)
+      const fileOffset = Buffer.byteLength(first.slice(0, valueInLine), 'utf8')
+      const currentBytes = Buffer.from(quotedCurrent, 'utf8')
+      const targetBytes = Buffer.from(`"${target}"`, 'utf8')
+      if (currentBytes.length !== targetBytes.length || !head.subarray(fileOffset, fileOffset + currentBytes.length).equals(currentBytes)) {
+        throw new PanelError(`线程 ${threadId} 的 provider 无法原位安全修改`)
+      }
+      let written = 0
+      while (written < targetBytes.length) {
+        const result = await handle.write(targetBytes, written, targetBytes.length - written, fileOffset + written)
+        if (result.bytesWritten <= 0) throw new PanelError(`线程 ${threadId} 的 provider 写入不完整`)
+        written += result.bytesWritten
+      }
+      await handle.sync()
+      return true
+    } finally {
+      await handle.close()
     }
-    if (payload.model_provider === target) return false
-    payload.model_provider = target
-    root.payload = payload
-    await this.atomicWrite(path, JSON.stringify(root) + rest)
-    return true
+  }
+
+  private async restartRuntimes(threads: ThreadInfo[]): Promise<{ restarted: number[]; failed: number[] }> {
+    const pids = [...new Set(threads
+      .map((item) => item.runtimePid)
+      .filter((pid): pid is number => typeof pid === 'number' && Number.isInteger(pid) && pid > 0))]
+    const restarted: number[] = []
+    const failed: number[] = []
+    for (const pid of pids) {
+      try {
+        const description = await this.describeProcess(pid)
+        if (!/codex/i.test(description) || !/app-server/i.test(description)) {
+          failed.push(pid)
+          continue
+        }
+        await this.stopProcess(pid)
+        restarted.push(pid)
+      } catch {
+        failed.push(pid)
+      }
+    }
+    return { restarted, failed }
   }
 
   private async backupDatabase(source: string, destination: string): Promise<void> {
@@ -339,6 +419,7 @@ export class SwitchboardService {
         message: '当前已经是所选通道，没有需要修改的项目。',
         changedThreads: 0,
         skippedRunning,
+        restartedRuntimes: 0,
         status: await this.getStatus(),
       }
     }
@@ -361,15 +442,14 @@ export class SwitchboardService {
       await this.backupDatabase(paths.stateDb, join(backupDir, 'state_5.sqlite'))
     }
 
-    const changedFiles: Array<{ source: string; backup: string }> = []
+    const changedFiles: Array<{ source: string; threadId: string; previousProvider: string }> = []
     let db: DatabaseSync | undefined
     let transactionOpen = false
     let committed = false
     try {
       for (const item of candidates) {
-        const backupPath = join(rolloutDir, `${item.threadId}.jsonl`)
         if (await this.updateRollout(item.rolloutPath, item.threadId, target)) {
-          changedFiles.push({ source: item.rolloutPath, backup: backupPath })
+          changedFiles.push({ source: item.rolloutPath, threadId: item.threadId, previousProvider: item.provider })
         }
       }
       db = new DatabaseSync(paths.stateDb)
@@ -386,12 +466,20 @@ export class SwitchboardService {
       if (configChanged && await fileExists(join(backupDir, 'config.toml'))) {
         await copyFile(join(backupDir, 'config.toml'), paths.configPath)
       }
-      for (const item of changedFiles) await copyFile(item.backup, item.source)
+      for (const item of changedFiles) await this.updateRollout(item.source, item.threadId, item.previousProvider)
       throw error
     } finally {
       if (db) db.close()
     }
     if (!committed) throw new PanelError('切换事务未提交')
+
+    const runtimeRestart = await this.restartRuntimes(candidates)
+    const runtimeWarning = runtimeRestart.failed.length
+      ? `${runtimeRestart.failed.length} 个已驻留的 Codex 子进程未能自动重启；请完全退出 ORCA 后再继续这些会话。`
+      : ''
+    const restartNote = runtimeRestart.restarted.length
+      ? ` 已重启 ${runtimeRestart.restarted.length} 个已停止回复的 Codex 子进程。`
+      : ''
 
     const manifest = {
       appliedAt: new Date().toISOString(),
@@ -404,9 +492,11 @@ export class SwitchboardService {
     return {
       ok: true,
       noop: false,
-      message: `已切换到 ${target}，并迁移 ${candidates.length} 条已停止的 ORCA 会话。`,
+      message: `已切换到 ${target}，并迁移 ${candidates.length} 条已停止的 ORCA 会话。${restartNote}`,
       changedThreads: candidates.length,
       skippedRunning,
+      restartedRuntimes: runtimeRestart.restarted.length,
+      runtimeWarning: runtimeWarning || undefined,
       backupDir,
       status: await this.getStatus(),
     }

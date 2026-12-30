@@ -9,6 +9,7 @@ export interface FixtureThread {
   provider?: string
   model?: string
   invalidMeta?: boolean
+  runtimePid?: number
 }
 
 export interface Fixture {
@@ -53,7 +54,7 @@ export function createFixture(): Fixture {
     stateDb,
     orcaDb,
     env: { SWITCHBOARD_CODEX_HOME: codexHome, SWITCHBOARD_ORCA_DB: orcaDb },
-    addThread({ id, state: turnState = 'settled', provider = 'openai', model = 'gpt-6.3-astra', invalidMeta = false }) {
+    addThread({ id, state: turnState = 'settled', provider = 'openai', model = 'gpt-6.3-astra', invalidMeta = false, runtimePid }) {
       sequence += 1
       const rollout = join(root, `${id}.jsonl`)
       const metaId = invalidMeta ? 'different-thread' : id
@@ -66,7 +67,7 @@ export function createFixture(): Fixture {
       const orca = new DatabaseSync(orcaDb)
       orca.prepare('INSERT INTO agent_session_records VALUES (?, ?, ?)').run(
         `${id}-session`, id,
-        JSON.stringify({ provider: 'codex', conversationName: id, lastTurn: { state: turnState } }),
+        JSON.stringify({ provider: 'codex', conversationName: id, lastTurn: { state: turnState }, lease: runtimePid ? { ownerProcess: { pid: runtimePid } } : undefined }),
       )
       orca.close()
     },
