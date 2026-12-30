@@ -27,3 +27,4 @@ linux:
     - AppImage
     - deb
   category: Development
+  maintainer: WasHereZero <368775873+WasHereZero@users.noreply.github.com>
