@@ -1,5 +1,13 @@
 # 远程同步与发布记录
 
+## 已完成：GitHub v1.0.1（2026-12-30）
+
+- 分支：`main`；修复提交：`d74cd4a`（Windows 原位 rollout 修改、运行时安全重载、回归测试及公开故障案例）。
+- Release：`v1.0.1`；资产包含 Windows x64 NSIS 安装版和 portable 便携版。
+- 可检索文档：`README.md` 与 `docs/TROUBLESHOOTING.md` 覆盖 ORCA、Codex、CC Switch、QCode、401 Missing bearer、Windows EPERM rename 等实际故障关键词及复用步骤。
+- 仓库描述和 topics 已补充 ORCA、Codex、CC Switch、QCode、provider-switching、troubleshooting 等检索入口。
+- 验证：9 个单元测试、2 个 Electron/打包版 CDP 测试通过；npm 官方审计 0 vulnerabilities。
+
 ## 已完成：GitHub v1.0.0
 
 - 仓库：`https://github.com/WasHereZero/codex-orca-switchboard`
