@@ -1,0 +1,74 @@
+# 测试文档
+
+## 原则
+
+- **零真实写入**：测试数据全部位于系统临时目录。
+- **真实 IPC**：E2E 不 mock Electron 主进程，使用生产构建和真实 `SwitchboardService`。
+- **无 Computer Use**：Playwright Electron 通过 Chrome DevTools Protocol（CDP）驱动隐藏窗口。
+- **真实配置对照**：E2E 在测试前后计算用户真实 `config.toml` 的 SHA-256，必须一致。
+- **网络隔离**：单元测试中的 QCode 请求使用注入的伪 fetch；E2E 不点击真实 QCode 测试按钮。
+
+## 已执行命令
+
+| 命令 | 覆盖 | 本地结果 |
+| --- | --- | --- |
+| `npm run typecheck` | 全部 TypeScript 严格类型检查 | 通过 |
+| `npm run test:unit` | 6 项隔离测试 | 6/6 通过 |
+| `npm run build` | main、preload、renderer 生产构建 | 通过 |
+| `npm run test:e2e` | 源码版与打包 EXE 的 Electron CDP + 真实 IPC/UI | 2/2 通过 |
+| `npm run pack` | Windows unpacked 打包 | 通过 |
+| `npm run dist` | Windows NSIS 安装版与 portable 便携版分别生成 | 通过 |
+| 生产 Electron 只读 CDP 检查 | 真实状态读取，无点击、无写入 | QCode；custom 44；openai 0 |
+| `npm ci --registry=https://registry.npmjs.org` | 官方地址锁文件、干净可复现安装 | 348 packages；0 vulnerabilities |
+| `npm audit --registry=https://registry.npmjs.org` | 全部直接与间接依赖 | 0 vulnerabilities |
+
+## 单元测试明细
+
+1. QCode 应用后配置和 rollout 均为 `custom`，模型及 High 推理强度保持不变。
+2. 正在运行的线程保持原 provider，并出现在 skipped 列表。
+3. 配置、数据库和受影响 rollout 均生成备份。
+4. 重复应用返回 no-op，不增加备份。
+5. 官方登录文件缺失时，在任何写入前拒绝切换。
+6. 后一个 rollout 元数据异常时，前一个已修改 rollout 被恢复，数据库和配置不变。
+7. 状态 API 和测试 API 返回值不包含伪 Key。
+8. Windows/macOS/Linux ORCA 路径解析符合平台约定。
+
+其中第 1、2、3、7、8 项部分合并在同一个测试用例中，因此测试计数为 6，而不是断言数量。
+
+## Electron CDP 测试
+
+测试启动生产构建的 Electron，注入：
+
+- `SWITCHBOARD_CODEX_HOME=<临时目录>`
+- `SWITCHBOARD_ORCA_DB=<临时数据库>`
+- `SWITCHBOARD_TEST_HIDDEN=1`
+
+随后验证：
+
+- 页面标题与真实状态加载；
+- 页面无 Node `require` 权限；
+- 点击“一键应用”后真实临时配置改变；
+- 运行中线程被跳过；
+- 再次点击显示无变更；
+- 浏览器 `pageerror` 和 `console.error` 均为空；
+- 用户真实配置文件哈希不变。
+
+## 尚未覆盖
+
+- macOS 和 Linux 的真实 UI/安装包启动；当前只有路径单测和 CI 构建配置。
+- ORCA 数据库被另一进程独占、磁盘满、断电等故障注入。
+- 真实官方订阅登录与切换；当前机器没有官方登录文件。
+- QCode 长连接在真实生产环境中的长时间稳定性。
+- 安装包签名、公证、自动更新和系统安全提示。
+
+这些项目必须在交接文档中保持“未验证”，不能用单元测试推断为已通过。
+
+## 手工验收清单
+
+- [ ] 在目标系统启动应用，平台名称正确。
+- [ ] 状态页不显示完整 Key。
+- [ ] 选择 QCode，应用后当前 provider 和遗留线程数符合预期。
+- [ ] 原 ORCA 会话能继续回复，无 401/402。
+- [ ] 重复应用无副作用。
+- [ ] 关闭应用后无后台进程和监听端口。
+- [ ] 备份目录权限符合本机敏感文件要求。

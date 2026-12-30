@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { SwitchboardService, PanelError } from '../../src/main/switchboard'
+import { defaultOrcaDb } from '../../src/main/paths'
+import { createFixture, type Fixture } from '../fixture'
+
+let fixture: Fixture
+beforeEach(() => { fixture = createFixture() })
+afterEach(() => { fixture.cleanup() })
+
+function providerOf(id: string): string {
+  const db = new DatabaseSync(fixture.stateDb, { readOnly: true })
+  try {
+    return String((db.prepare('SELECT model_provider FROM threads WHERE id = ?').get(id) as { model_provider: string }).model_provider)
+  } finally { db.close() }
+}
+
+function rolloutProvider(id: string): string {
+  const db = new DatabaseSync(fixture.stateDb, { readOnly: true })
+  try {
+    const row = db.prepare('SELECT rollout_path FROM threads WHERE id = ?').get(id) as { rollout_path: string }
+    return JSON.parse(readFileSync(row.rollout_path, 'utf8').split('\n')[0]!).payload.model_provider
+  } finally { db.close() }
+}
+
+describe('SwitchboardService isolated integration', () => {
+  it('applies QCode, preserves model and effort, skips running threads, and redacts secrets', async () => {
+    fixture.addThread({ id: 'settled' })
+    fixture.addThread({ id: 'running', state: 'running' })
+    const service = new SwitchboardService({ env: fixture.env, platform: 'linux' })
+    const result = await service.apply({ target: 'qcode', migrate: true })
+    expect(result.changedThreads).toBe(1)
+    expect(result.skippedRunning.map((item) => item.threadId)).toEqual(['running'])
+    expect(providerOf('settled')).toBe('custom')
+    expect(providerOf('running')).toBe('openai')
+    expect(rolloutProvider('settled')).toBe('custom')
+    expect(rolloutProvider('running')).toBe('openai')
+    const text = readFileSync(fixture.configPath, 'utf8')
+    expect(text).toContain('model_provider = "custom"')
+    expect(text).toContain('model = "gpt-6.3-astra"')
+    expect(text).toContain('model_reasoning_effort = "high"')
+    expect(result.status.platform).toBe('linux')
+    expect(result.status.threads.openai).toBe(1)
+    expect(JSON.stringify(result.status)).not.toContain('test-token-not-real')
+    expect(existsSync(join(result.backupDir!, 'config.toml'))).toBe(true)
+    expect(existsSync(join(result.backupDir!, 'state_5.sqlite'))).toBe(true)
+    expect(existsSync(join(result.backupDir!, 'rollouts', 'settled.jsonl'))).toBe(true)
+  })
+
+  it('is idempotent and does not create another backup on a repeated apply', async () => {
+    fixture.addThread({ id: 'settled' })
+    const service = new SwitchboardService({ env: fixture.env })
+    const first = await service.apply({ target: 'qcode', migrate: true })
+    const second = await service.apply({ target: 'qcode', migrate: true })
+    expect(second.noop).toBe(true)
+    expect(second.changedThreads).toBe(0)
+    expect(readdirSync(join(fixture.codexHome, 'backups'))).toHaveLength(1)
+    expect(second.backupDir).toBeUndefined()
+    expect(first.backupDir).toBeDefined()
+  })
+
+  it('rejects an official switch before writing when login is absent', async () => {
+    fixture.addThread({ id: 'settled' })
+    const before = readFileSync(fixture.configPath, 'utf8')
+    const service = new SwitchboardService({ env: fixture.env })
+    await expect(service.apply({ target: 'official', migrate: true })).rejects.toThrow(PanelError)
+    expect(readFileSync(fixture.configPath, 'utf8')).toBe(before)
+    expect(providerOf('settled')).toBe('openai')
+    expect(existsSync(join(fixture.codexHome, 'backups'))).toBe(false)
+  })
+
+  it('rolls back earlier rollout edits when a later rollout fails validation', async () => {
+    fixture.addThread({ id: 'valid' })
+    fixture.addThread({ id: 'invalid', invalidMeta: true })
+    const before = readFileSync(fixture.configPath, 'utf8')
+    const service = new SwitchboardService({ env: fixture.env })
+    await expect(service.apply({ target: 'qcode', migrate: true })).rejects.toThrow('元数据不匹配')
+    expect(rolloutProvider('valid')).toBe('openai')
+    expect(providerOf('valid')).toBe('openai')
+    expect(readFileSync(fixture.configPath, 'utf8')).toBe(before)
+  })
+
+  it('tests QCode through an injected fetch without exposing the credential', async () => {
+    writeFileSync(fixture.configPath, readFileSync(fixture.configPath, 'utf8').replace('model_provider = "openai"', 'model_provider = "custom"'))
+    let authorization = ''
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      authorization = String((init?.headers as Record<string, string>).Authorization)
+      return new Response(JSON.stringify({
+        id: 'resp_test',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'QCODE_PANEL_OK' }] }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    const service = new SwitchboardService({ env: fixture.env, fetchImpl })
+    const result = await service.testQcode('gpt-6.3-astra')
+    expect(result.ok).toBe(true)
+    expect(authorization).toBe('Bearer test-token-not-real')
+    expect(JSON.stringify(result)).not.toContain('test-token-not-real')
+  })
+})
+
+describe('cross-platform paths', () => {
+  it('uses the native ORCA config location for each platform', () => {
+    expect(defaultOrcaDb('win32', { APPDATA: 'C:\\Users\\test\\AppData\\Roaming' })).toContain('agent-session-domain.db')
+    expect(defaultOrcaDb('darwin', {})).toContain(join('Library', 'Application Support', 'orca'))
+    expect(defaultOrcaDb('linux', { XDG_CONFIG_HOME: '/tmp/test-config' })).toBe(join('/tmp/test-config', 'orca', 'agent-session-domain.db'))
+  })
+})
