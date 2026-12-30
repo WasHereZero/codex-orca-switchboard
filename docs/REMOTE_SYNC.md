@@ -3,7 +3,7 @@
 ## 已完成：GitHub v1.0.0
 
 - 仓库：`https://github.com/WasHereZero/codex-orca-switchboard`
-- 可见性：**Private**
+- 可见性：**Public**（初始为 Private；完整敏感信息扫描通过并取得所有者批准后公开）
 - 分支：`main`
 - Release：`v1.0.0`
 - 资产：源码 ZIP、Windows x64 NSIS 安装版、Windows x64 portable 便携版。
@@ -25,7 +25,7 @@
 ## 建议的 GitHub 方案
 
 - 仓库名：`codex-orca-switchboard`
-- 默认可见性：**Private**
+- 初始可见性：Private；敏感信息扫描通过并经所有者批准后转为 **Public**。
 - 初始分支：`main`
 - 首个提交包含源码、锁文件、测试、文档和 CI；不包含 `node_modules`、`release`、备份、环境文件或真实配置。
 - push 后由三平台 Actions 构建，安装包先作为 workflow artifacts，不自动发布 Release。

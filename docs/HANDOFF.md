@@ -4,7 +4,7 @@
 
 原 Windows/Python/VBS 版本保留在上级目录，未修改或删除。本目录是独立的 Electron + React + TypeScript 跨平台实现。
 
-本地源码、锁文件、测试、打包配置、GitHub Actions 和文档均已建立。GitHub 私有仓库已创建，`main` 已推送，`v1.0.0` Release 已包含源码 ZIP 和两个 Windows EXE。Notion 尚未同步，仍需项目所有者单独批准。
+本地源码、锁文件、测试、打包配置、GitHub Actions 和文档均已建立。GitHub 公有仓库已创建，`main` 已推送，`v1.0.0` Release 已包含源码 ZIP 和两个 Windows EXE。Notion 尚未同步，仍需项目所有者单独批准。
 
 ## 已验证事实
 
@@ -45,5 +45,5 @@
 - [ ] Windows 安装版和便携版人工验收。
 - [ ] macOS、Linux runner 构建并分别实测。
 - [ ] 决定图标、签名和发布策略。
-- [x] 创建私有 GitHub 仓库、push 并发布 `v1.0.0`。
+- [x] 创建 GitHub 仓库、push、发布 `v1.0.0`，并在敏感信息扫描通过后转为 Public。
 - [ ] 用户批准后再将 Notion 页面同步到指定工作区。
