@@ -67,8 +67,29 @@ export interface TestResult {
   requestId?: string
 }
 
+export interface AutoEvent {
+  at: string
+  kind: 'migrated' | 'error' | 'paused' | 'started' | 'stopped'
+  message: string
+}
+
+export interface AutoState {
+  enabled: boolean
+  paused: boolean
+  consecutiveFailures: number
+  lastRunAt: string
+  autoStart: boolean
+  autoStartSupported: boolean
+  events: AutoEvent[]
+}
+
 export interface SwitchboardApi {
   getStatus(): Promise<SwitchboardStatus>
   apply(request: ApplyRequest): Promise<ApplyResult>
   testQcode(model?: string): Promise<TestResult>
+  getAuto(): Promise<AutoState>
+  setAuto(enabled: boolean): Promise<AutoState>
+  resumeAuto(): Promise<AutoState>
+  setAutoStart(enabled: boolean): Promise<AutoState>
+  onAutoUpdate(callback: (state: AutoState) => void): () => void
 }

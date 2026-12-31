@@ -26,6 +26,7 @@ test('Electron CDP: isolated real IPC apply is functional and leaves the real co
         ...process.env,
         ...fixture.env,
         SWITCHBOARD_TEST_HIDDEN: '1',
+        SWITCHBOARD_USER_DATA: join(fixture.root, 'user-data'),
       },
     })
     const page = await app.firstWindow()
@@ -61,7 +62,7 @@ test('Packaged Windows EXE: CDP smoke test uses the same isolated apply flow', a
     app = await electron.launch({
       executablePath,
       args: [],
-      env: { ...process.env, ...fixture.env, SWITCHBOARD_TEST_HIDDEN: '1' },
+      env: { ...process.env, ...fixture.env, SWITCHBOARD_TEST_HIDDEN: '1', SWITCHBOARD_USER_DATA: join(fixture.root, 'user-data') },
     })
     const page = await app.firstWindow()
     const errors: string[] = []
@@ -95,7 +96,7 @@ test('Packaged Windows EXE: CC Switch loopback HTTP routing works through the re
     app = await electron.launch({
       executablePath,
       args: [],
-      env: { ...process.env, ...fixture.env, SWITCHBOARD_TEST_HIDDEN: '1' },
+      env: { ...process.env, ...fixture.env, SWITCHBOARD_TEST_HIDDEN: '1', SWITCHBOARD_USER_DATA: join(fixture.root, 'user-data') },
     })
     const page = await app.firstWindow()
     const errors: string[] = []
@@ -110,5 +111,46 @@ test('Packaged Windows EXE: CC Switch loopback HTTP routing works through the re
     if (app) await app.close()
     fixture.cleanup()
     if (listener.listening) await new Promise<void>((resolve, reject) => listener.close((error) => { if (error) reject(error); else resolve() }))
+  }
+})
+
+test('Packaged Windows EXE: auto-migration migrates a newly created official thread without clicking apply', async () => {
+  const executablePath = resolve('release/win-unpacked/Codex ORCA Switchboard.exe')
+  test.skip(process.platform !== 'win32' || !existsSync(executablePath), 'Packaged Windows executable is not available')
+  const fixture = createFixture()
+  const realConfig = join(homedir(), '.codex', 'config.toml')
+  const realBefore = digest(realConfig)
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    app = await electron.launch({
+      executablePath,
+      args: [],
+      env: { ...process.env, ...fixture.env, SWITCHBOARD_TEST_HIDDEN: '1', SWITCHBOARD_USER_DATA: join(fixture.root, 'user-data') },
+    })
+    const page = await app.firstWindow()
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+    // Make QCode the saved default once, then enable the daemon.
+    await page.getByRole('button', { name: '一键应用' }).click()
+    await expect(page.locator('.notice').first()).toContainText('已切换到 custom')
+    await page.locator('#auto-migrate').click()
+    await expect(page.locator('#auto-migrate')).toBeChecked({ timeout: 10_000 })
+    // Simulate ORCA creating a brand-new session pinned to the official channel.
+    fixture.addThread({ id: 'auto-e2e-thread' })
+    await expect(page.locator('.thread-title', { hasText: '已自动迁移' }).first()).toBeVisible({ timeout: 30_000 })
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(fixture.stateDb, { readOnly: true })
+    try {
+      expect((db.prepare('SELECT model_provider FROM threads WHERE id = ?').get('auto-e2e-thread') as { model_provider: string }).model_provider).toBe('custom')
+    } finally { db.close() }
+    // Disabling auto mode must restore normal window-close/quit behavior.
+    await page.locator('#auto-migrate').click()
+    await expect(page.locator('#auto-migrate')).not.toBeChecked({ timeout: 10_000 })
+    expect(errors).toEqual([])
+    expect(digest(realConfig)).toBe(realBefore)
+  } finally {
+    if (app) await app.close()
+    fixture.cleanup()
   }
 })

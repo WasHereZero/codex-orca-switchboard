@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ApplyResult, ProviderId, SwitchboardStatus, TestResult } from '../shared/types'
+import type { ApplyResult, AutoState, ProviderId, SwitchboardStatus, TestResult } from '../shared/types'
 
 type Notice = { kind: 'ok' | 'error' | 'work'; text: string } | null
 
@@ -31,6 +31,53 @@ export default function App() {
   const [notice, setNotice] = useState<Notice>(null)
   const [testNotice, setTestNotice] = useState<Notice>(null)
   const [testModel, setTestModel] = useState('')
+  const [auto, setAuto] = useState<AutoState | null>(null)
+  const [autoBusy, setAutoBusy] = useState(false)
+
+  async function toggleAuto(enabled: boolean) {
+    if (autoBusy) return
+    setAutoBusy(true)
+    try {
+      setAuto(await window.switchboard.setAuto(enabled))
+    } catch (error) {
+      setNotice({ kind: 'error', text: `自动迁移设置失败：${messageOf(error)}` })
+    } finally {
+      setAutoBusy(false)
+    }
+  }
+
+  async function resumeAuto() {
+    if (autoBusy) return
+    setAutoBusy(true)
+    try {
+      setAuto(await window.switchboard.resumeAuto())
+    } catch (error) {
+      setNotice({ kind: 'error', text: `恢复自动迁移失败：${messageOf(error)}` })
+    } finally {
+      setAutoBusy(false)
+    }
+  }
+
+  async function toggleAutoStart(enabled: boolean) {
+    if (autoBusy) return
+    setAutoBusy(true)
+    try {
+      setAuto(await window.switchboard.setAutoStart(enabled))
+    } catch (error) {
+      setNotice({ kind: 'error', text: `开机自启设置失败：${messageOf(error)}` })
+    } finally {
+      setAutoBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!window.switchboard) return
+    void window.switchboard.getAuto().then(setAuto).catch(() => undefined)
+    return window.switchboard.onAutoUpdate((state) => {
+      setAuto(state)
+      if (state.events[0]?.kind === 'migrated') void refresh()
+    })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function refresh() {
     if (busy) return
@@ -137,6 +184,19 @@ export default function App() {
         </section>
 
         <aside className="card">
+          <section className="side-section card-pad">
+            <h2>自动迁移</h2>
+            <p className="section-note">开启后常驻托盘：ORCA 新建的官方通道会话在回复结束后自动迁移到 QCode，无需再点“一键应用”。当前默认通道是官方订阅时不会做任何修改。</p>
+            <label className="check-row"><input id="auto-migrate" type="checkbox" checked={auto?.enabled ?? false} disabled={autoBusy || !auto} onChange={(event) => void toggleAuto(event.target.checked)} /><span><strong>自动迁移新的官方通道会话</strong><br />关闭窗口后继续在托盘运行；正在回复的会话仍会等结束后再迁移。</span></label>
+            <label className="check-row"><input id="auto-start" type="checkbox" checked={auto?.autoStart ?? false} disabled={autoBusy || !auto?.autoStartSupported} onChange={(event) => void toggleAutoStart(event.target.checked)} /><span>开机自动启动（仅打包版可用，默认关闭）</span></label>
+            {auto?.paused && <div className="notice show error" role="status">自动迁移已连续失败暂停，请查看下方日志排除故障。<div className="actions test-action"><button className="btn" onClick={() => void resumeAuto()} disabled={autoBusy}>恢复自动迁移</button></div></div>}
+            <div className="leftovers" aria-label="自动迁移日志">
+              {auto?.events.length ? auto.events.slice(0, 8).map((event, index) => <div className="thread" key={`${event.at}-${index}`}>
+                <div className="thread-title">{event.kind === 'migrated' ? '✅ 已自动迁移' : event.kind === 'error' ? '⚠️ 失败' : event.kind === 'paused' ? '⏸ 已暂停' : event.kind === 'started' ? '▶ 已开启' : '⏹ 已关闭'}</div>
+                <div className="thread-meta">{new Date(event.at).toLocaleString()}<br />{event.message}</div>
+              </div>) : <div className="empty">暂无自动迁移事件。</div>}
+            </div>
+          </section>
           <section className="side-section card-pad">
             <h2>连接验证</h2>
             <p className="section-note">应用 QCode 后，可用少量 token 实测所选模型。</p>

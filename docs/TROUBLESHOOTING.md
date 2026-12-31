@@ -36,6 +36,8 @@ EPERM: operation not permitted, rename
 
 这些现象容易让人误以为 QCode 地址或 API Key 配错了。实际上，**全局配置正确并不代表已有会话已经切换。**
 
+**修好之后又复发（1.1.0 解决的场景）：**如果旧会话已修复，但 ORCA 里**每新建一个 Codex 会话**又出现同样的 401 或 `Codex is out of usage`，这不是修复失效——ORCA 新建会话时使用它自己选择/登录的官方账号，**不读全局 `config.toml` 的 provider**。另外，如果报错文案仍是旧版的“QCode 地址必须是有效的 HTTPS 地址”，先确认你运行的不是 Downloads 里的旧版本便携版：1.0.2+ 的 Base URL 输入框下方有“支持 CC Switch 本机路由”说明文字，且 1.1.0 起有单实例锁，旧新两个实例不能同时运行。
+
 ## 2. 根因：同一个问题可能有多个层面
 
 ### 2.1 已有会话保存了自己的 provider
@@ -80,6 +82,15 @@ http://127.0.0.1:15721/v1
 
 如果当前供应商是 Responses 原生直连，则不需要开启本地路由，使用其远程 HTTPS Base URL 即可。不要为了绕过校验，把一个当前未监听的回环地址填进去。
 
+### 2.5 ORCA 新建会话不读全局配置，问题会随新会话复发
+
+CC Switch 和本工具修改的都是 Codex 全局配置与**已存在**会话的元数据。但 ORCA **创建新 Codex 会话**时，用的是 ORCA 自己选择/登录的官方账号通道，与 `config.toml` 里的 `model_provider` 无关。因此：
+
+- 修复完旧会话后，新建的会话仍可能 `model_provider = "openai"`，再次 401 或提示额度耗尽；
+- 这不是配置被改回去了，也不是修复失效，而是每个新会话都要再迁移一次。
+
+1.1.0 的**自动迁移模式**就是为此设计：常驻托盘监听 ORCA/Codex 数据库变更（含轮询兜底），只要当前默认通道是 QCode，就在会话回复结束后自动执行与手动按钮完全相同的迁移；默认通道是官方订阅时完全静默，不会跟用户的显式选择“打架”。
+
 ## 3. 直接使用本项目修复
 
 ### 适用前提
@@ -101,6 +112,15 @@ http://127.0.0.1:15721/v1
 9. 如需验证连接，可点击 **测试 QCode**，用少量 token 检查所选模型。
 
 应用会自动备份配置、受影响 rollout 和 SQLite 数据库。备份可能包含凭据及会话正文，**不要上传备份到公开仓库或聊天工具**。
+
+### 免手动：开启自动迁移（1.1.0+）
+
+1. 先按上面步骤完成一次“一键应用”，确认默认通道已是 QCode。
+2. 在右侧“自动迁移”面板打开 **自动迁移新的官方通道会话** 开关。
+3. 之后 ORCA 新建的官方通道会话会在回复结束后自动迁移；关闭窗口会收进托盘继续守护，结果通过系统通知和面板日志展示。
+4. 连续失败 3 次会自动暂停并通知（例如本机路由未启动），排障后点“恢复自动迁移”。
+5. 自动迁移产生的备份只保留最近 20 份；你手动应用产生的备份不受影响。
+6. 可选勾选“开机自动启动”（默认关闭）。想暂时回到官方订阅，直接用主界面切回官方即可，自动迁移会完全静默。
 
 ## 4. 给其他 AI / 开发者的可复用修复算法
 
@@ -146,6 +166,10 @@ http://127.0.0.1:15721/v1
 
 测试覆盖文件保持打开时的原位修改、文件身份不变、历史内容不变、重复应用幂等、活动回合跳过以及非 Codex 进程保护。测试数据使用临时伪配置和伪 Key，不会把真实凭据写入测试输出。
 
+**1.0.2** 修复了 CC Switch 本机路由 `http://127.0.0.1:15721/v1` 被 HTTPS-only 校验误拒的问题（仅回环地址允许 HTTP，应用前 TCP 预检），并在真实环境迁移了 53 条会话。
+
+**1.1.0** 针对“ORCA 新建会话复发 401”的场景（真实环境中先后出现 53 条、59 条官方通道会话）加入自动迁移守护：监听数据库目录 + 10 秒轮询兜底 + 2 秒防抖，完全复用手动应用的备份/事务/原位写入/回滚/安全重载路径；默认官方通道时静默、运行中跳过、失败指数退避、连败 3 次暂停、自动备份保留 20 份、单实例锁防止新旧实例并发写配置。测试扩展到 17 个单元测试和 4 个 Electron/打包版 CDP 端到端测试（含“开启自动迁移后插入新官方线程自动完成迁移”），全部在 Windows 实测通过。
+
 ## 6. 适用边界
 
 - 本工具处理的是 **provider 元数据、Windows 文件占用和驻留进程缓存**，不能修复错误的 Base URL、失效 Key、余额不足或供应商服务端故障。
@@ -163,6 +187,8 @@ It addresses these specific problems:
 - `Codex isn't signed in` and `401 Unauthorized: Missing bearer or basic authentication in header` after a provider switch;
 - stale `model_provider = "openai"` values in rollout JSONL and `state_5.sqlite`;
 - settled ORCA sessions whose resident Codex `app-server` still caches the previous provider;
-- Windows `EPERM: operation not permitted, rename` while replacing a locked rollout JSONL file.
+- Windows `EPERM: operation not permitted, rename` while replacing a locked rollout JSONL file;
+- CC Switch loopback routing `http://127.0.0.1:15721/v1` rejected by an HTTPS-only validator;
+- **the 401 keeps coming back on every newly created ORCA Codex session** (`Codex is out of usage`), because ORCA creates new sessions with its own selected official account and ignores the global `config.toml` provider.
 
-Version 1.0.1 patches only the rollout provider field in place, updates the SQLite index transactionally, skips active turns, and safely reloads settled Codex app-server processes after validating their identity.
+Version 1.0.1 patches only the rollout provider field in place, updates the SQLite index transactionally, skips active turns, and safely reloads settled Codex app-server processes after validating their identity. Version 1.0.2 allows HTTP only for loopback hosts and probes the local route before any write. Version 1.1.0 adds an auto-migration tray daemon that watches the ORCA/Codex SQLite directories and automatically migrates newly created official-provider threads whenever the default provider is QCode — same backup/transaction/in-place-write path as the manual button, skipping running turns, exponential backoff, pause after three consecutive failures, retention of the last 20 auto backups, and a single-instance lock so two app copies can never race on the same config.

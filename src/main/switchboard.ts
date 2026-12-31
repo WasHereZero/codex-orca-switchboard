@@ -214,6 +214,7 @@ export class SwitchboardService {
   private readonly probeLocalRoute: (baseUrl: string) => Promise<void>
   private readonly describeProcess: (pid: number) => Promise<string>
   private readonly stopProcess: (pid: number) => Promise<void>
+  private applyQueue: Promise<unknown> = Promise.resolve()
 
   constructor(options: ServiceOptions = {}) {
     this.env = options.env || process.env
@@ -436,6 +437,13 @@ export class SwitchboardService {
   }
 
   async apply(request: ApplyRequest): Promise<ApplyResult> {
+    // Serialize manual and auto-migration applies so they never race on the same files.
+    const run = this.applyQueue.then(() => this.applyInner(request))
+    this.applyQueue = run.catch(() => undefined)
+    return run
+  }
+
+  private async applyInner(request: ApplyRequest): Promise<ApplyResult> {
     const target = TARGETS[request.target]
     if (!target) throw new PanelError('不支持的目标通道')
     const paths = this.paths()

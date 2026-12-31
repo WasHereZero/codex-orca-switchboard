@@ -20,25 +20,34 @@ React renderer（无 Node 权限）
   ▼
 contextBridge preload（唯一 IPC 边界）
   │  status:get / provider:apply / qcode:test
+  │  auto:get / auto:set / auto:resume / autostart:set / auto:update(推送)
   ▼
 Electron main
   ├── 输入校验与错误脱敏
+  ├── 单实例锁、设置持久化（userData/switchboard-settings.json）、托盘与系统通知
   ├── SwitchboardService
   │     ├── config.toml 精确字段修改
   │     ├── ORCA 活跃线程读取
   │     ├── Codex state_5.sqlite 事务
   │     ├── rollout session_meta 原位 provider 修改
   │     ├── 已停止 Codex app-server 的安全重载
-  │     └── QCode Responses API 实测
+  │     ├── QCode Responses API 实测
+  │     └── apply 串行队列（手动与自动应用互斥）
+  ├── AutoMigrateWatcher（src/main/watcher.ts）
+  │     ├── fs.watch ORCA/Codex 数据库目录 + 10s 轮询兜底 + 2s 防抖
+  │     ├── 仅默认通道为 custom 时行动；运行中回合跳过
+  │     ├── 复用 SwitchboardService.apply（备份/事务/回滚/重载同一路径）
+  │     └── 失败指数退避、连败 3 次暂停、自动备份保留 20 份
   └── 配置原子写入、备份与失败补偿回滚
 ```
 
 ### 目录职责
 
-- `src/main/index.ts`：窗口、安全策略、IPC 输入校验。
+- `src/main/index.ts`：窗口、单实例锁、托盘、设置持久化、系统通知、IPC 输入校验。
 - `src/main/paths.ts`：三平台路径解析，保持为纯函数。
-- `src/main/switchboard.ts`：业务逻辑和持久化事务。
-- `src/preload/index.ts`：只暴露三个必要方法。
+- `src/main/switchboard.ts`：业务逻辑和持久化事务；apply 通过串行队列互斥。
+- `src/main/watcher.ts`：自动迁移守护；不实现任何独立的写入逻辑。
+- `src/preload/index.ts`：只暴露类型化 API（状态/应用/测试/自动迁移控制与事件订阅）。
 - `src/shared/types.ts`：main、preload、renderer 共用契约。
 - `src/renderer/`：展示与用户输入；不得直接读取文件或密钥。
 - `tests/fixture.ts`：临时环境构造器，所有写入限制在系统临时目录。
@@ -55,6 +64,10 @@ Electron main
 8. **重复应用幂等**：没有差异时不创建新备份、不写文件。
 9. **原位修改 rollout**：只改首行 provider，不用 rename 替换 JSONL；回滚也不得用旧文件覆盖新追加的历史。
 10. **运行时安全重载**：仅处理已停止回复的 Codex `app-server`；终止前必须核验进程身份，无法确认时只警告，不得按 PID 强行结束。
+11. **自动迁移不与用户选择对抗**：默认通道不是 `custom` 时守护必须完全静默；自动迁移只能复用手动 apply 路径，不得另写一套写入逻辑。
+12. **单实例**：同一 userData 下只允许一个实例；手动与自动 apply 必须经同一串行队列。
+13. **自动备份保留有界**：守护只清理自己记录的自动备份（默认最近 20 份），不得删除用户手动应用产生的备份。
+14. **开机自启显式 opt-in**：默认关闭；仅打包版支持，便携版必须注册真实 exe 路径（`PORTABLE_EXECUTABLE_FILE`），不得注册临时解压目录。
 
 ## 4. 写入顺序与回滚
 
@@ -77,8 +90,8 @@ Electron main
 - renderer 使用 CSP；不得为了功能方便加入远程脚本。
 - IPC 输入在 main 再校验，不能信任 renderer 类型。
 - 日志不得记录 Authorization、Key、配置全文或会话正文。
-- URL 只允许 HTTPS，不允许 URL 内嵌用户名、密码、查询参数。
-- 测试不得省略临时路径覆盖；测试窗口通过 `SWITCHBOARD_TEST_HIDDEN=1` 隐藏。
+- URL 远程地址只允许 HTTPS；HTTP 仅限 `127.0.0.1`/`localhost`/`::1` 回环（CC Switch 本机路由），且应用前必须 TCP 预检。不允许 URL 内嵌用户名、密码、查询参数。
+- 测试不得省略临时路径覆盖；测试窗口通过 `SWITCHBOARD_TEST_HIDDEN=1` 隐藏并抑制系统通知，`SWITCHBOARD_USER_DATA` 隔离设置与单实例锁。
 
 ## 6. 重构指引
 
