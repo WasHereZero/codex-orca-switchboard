@@ -1,5 +1,14 @@
 # 远程同步与发布记录
 
+## 已完成：GitHub v1.1.1（2026-12-31）
+
+- 分支：`main`；修复提交：`f4d46d5`（重载 provider 已一致但仍驻留的已停止 Codex `app-server`，清除内存中过期登录态缓存；no-op 应用同样执行）。
+- Release：`v1.1.1`；资产包含 Windows x64 NSIS 安装版和 portable 便携版，digest 已独立核验：
+  - portable SHA-256 `81c4ed4ce009547f738556d7e2fde08a1429fa7c4bb6c4033fe4425941ee0e6c`（110903197 B）
+  - setup SHA-256 `eeb0892bdcc4e8e62c6008c31f4b68f583ee0350067c85de43cdcabd7d52f451`（122241042 B）
+- 可检索症状：从 QCode 切回官方订阅后，个别 ORCA 会话仍 `Codex isn't signed in` / `401 Missing bearer`（url=api.openai.com），而 config/rollout/索引/auth.json 均正确——驻留进程缓存过期登录态，且其 provider 已一致故旧版不重载。
+- 验证：19 个单元测试、4 个 Electron/打包版 CDP 测试通过；真实卡住会话的过期驻留进程已安全清除；1.1.1 便携版已部署运行，旧 1.1.0 便携版按持续授权删除。
+
 ## 已完成：GitHub v1.1.0（2026-12-31）
 
 - 分支：`main`；功能提交：`3d3efec`（自动迁移托盘守护、单实例锁、apply 串行互斥、守护测试与可检索复发案例）。
