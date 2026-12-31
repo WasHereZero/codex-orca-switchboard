@@ -9,7 +9,7 @@
 ## 已验证事实
 
 - TypeScript 严格类型检查通过。
-- 17 个 Vitest 隔离测试通过（12 项服务 + 5 项自动迁移守护）。
+- 19 个 Vitest 隔离测试通过（14 项服务 + 5 项自动迁移守护）。
 - Electron 生产构建通过。
 - 4 个 Playwright Electron CDP 端到端测试通过，覆盖源码生产构建、打包后的 Windows EXE、打包版通过真实 UI/IPC 使用 CC Switch 回环 HTTP 路由，以及打包版开启自动迁移后新官方线程被自动迁移。
 - CDP 测试断言真实 Codex 配置哈希在测试前后不变；测试通过 `SWITCHBOARD_USER_DATA` 隔离设置与单实例锁。
@@ -18,6 +18,7 @@
 - 1.0.1 已完成真实 Windows 生产迁移：3 条已停止回复的官方残留会话切到 QCode，2 个驻留 Codex 子进程安全重载，官方残留变为 0；原 ORCA 会话随后成功回复。
 - 1.0.2 已完成真实 Windows 验证：QCode 直连预检 HTTP 200，53 条已停止回复会话迁移，官方残留变为 0；原 ORCA 会话最终状态为 `settled + success`。
 - 1.0.2 逻辑另完成一次复发处理：ORCA 新建的 59 条官方通道会话全部迁移（复发根因是 ORCA 新建会话使用其自身选择的官方账号，与全局 config 无关；1.1.0 自动迁移即为此设计）。
+- 1.1.1 处理“切回官方订阅后个别会话仍 401”：真实案例中默认通道/rollout/索引/登录 token 均正确，唯有一个两次应用之间新起的驻留 `app-server` 缓存过期登录态；已安全重载该进程，并把“重载 provider 已一致的驻留进程”固化进每次应用。
 - 已补充 rollout 文件占用、文件身份与历史保持、`open` 回合保护、非 Codex 进程保护、CC Switch 回环 HTTP 路由及自动迁移守护测试；详细案例见 `docs/TROUBLESHOOTING.md`。
 
 ## 当前未验证

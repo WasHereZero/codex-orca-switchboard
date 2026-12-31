@@ -215,6 +215,40 @@ describe('SwitchboardService isolated integration', () => {
     expect(authorization).toBe('Bearer test-token-not-real')
     expect(JSON.stringify(result)).not.toContain('test-token-not-real')
   })
+
+  it('reloads a settled resident whose provider already matches during a changing apply', async () => {
+    fixture.addThread({ id: 'already-custom', provider: 'custom', runtimePid: 1111 })
+    fixture.addThread({ id: 'new-official', provider: 'openai', runtimePid: 2222 })
+    const stopped: number[] = []
+    const service = new SwitchboardService({
+      env: fixture.env,
+      describeProcess: async () => 'codex.exe -c hooks app-server',
+      stopProcess: async (pid) => { stopped.push(pid) },
+    })
+    const result = await service.apply({ target: 'qcode', migrate: true })
+    expect([...stopped].sort()).toEqual([1111, 2222])
+    expect(result.restartedRuntimes).toBe(2)
+    expect(result.changedThreads).toBe(1)
+    expect(providerOf('already-custom')).toBe('custom')
+    expect(providerOf('new-official')).toBe('custom')
+  })
+
+  it('reloads a stale settled resident even on a no-op apply without writing files', async () => {
+    writeFileSync(fixture.configPath, readFileSync(fixture.configPath, 'utf8').replace('model_provider = "openai"', 'model_provider = "custom"'))
+    fixture.addThread({ id: 'stale-resident', provider: 'custom', runtimePid: 3333 })
+    const stopped: number[] = []
+    const service = new SwitchboardService({
+      env: fixture.env,
+      describeProcess: async () => 'codex.exe -c hooks app-server',
+      stopProcess: async (pid) => { stopped.push(pid) },
+    })
+    const result = await service.apply({ target: 'qcode', migrate: true })
+    expect(result.noop).toBe(true)
+    expect(stopped).toEqual([3333])
+    expect(result.restartedRuntimes).toBe(1)
+    expect(result.message).toContain('没有需要修改的项目')
+    expect(existsSync(join(fixture.codexHome, 'backups'))).toBe(false)
+  })
 })
 
 describe('cross-platform paths', () => {

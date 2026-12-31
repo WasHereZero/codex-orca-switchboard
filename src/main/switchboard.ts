@@ -467,14 +467,30 @@ export class SwitchboardService {
     const mismatched = threads.filter((item) => item.provider !== target)
     const skippedRunning = request.migrate ? mismatched.filter((item) => item.running) : []
     const candidates = request.migrate ? mismatched.filter((item) => !item.running) : []
+    // A thread already on the target provider can still have a resident
+    // app-server holding a stale in-memory auth/provider cache (e.g. a process
+    // spawned between two applies, or one that cached an expired login). Its
+    // on-disk provider is already correct, so it is not a migration candidate,
+    // but its settled runtime must still be reloaded or the session stays stuck
+    // with "Codex isn't signed in" / 401 Missing bearer. Include those residents
+    // in the reload set whenever this apply makes changes.
+    const staleResidents = threads.filter((item) => item.provider === target && !item.running && item.runtimePid !== null)
+    const reloadSet = [...candidates, ...staleResidents]
     if (!configChanged && candidates.length === 0) {
+      // Even with nothing to migrate, reload settled residents that may cache a
+      // stale login/provider state, so a plain apply still unblocks a stuck
+      // session. This writes no files and creates no backup (idempotent).
+      const runtimeRestart = await this.restartRuntimes(staleResidents)
+      const reloadNote = runtimeRestart.restarted.length
+        ? ` 已重载 ${runtimeRestart.restarted.length} 个可能缓存旧登录态的驻留 Codex 子进程。`
+        : ''
       return {
         ok: true,
         noop: true,
-        message: '当前已经是所选通道，没有需要修改的项目。',
+        message: `当前已经是所选通道，没有需要修改的项目。${reloadNote}`,
         changedThreads: 0,
         skippedRunning,
-        restartedRuntimes: 0,
+        restartedRuntimes: runtimeRestart.restarted.length,
         status: await this.getStatus(),
       }
     }
@@ -528,7 +544,7 @@ export class SwitchboardService {
     }
     if (!committed) throw new PanelError('切换事务未提交')
 
-    const runtimeRestart = await this.restartRuntimes(candidates)
+    const runtimeRestart = await this.restartRuntimes(reloadSet)
     const runtimeWarning = runtimeRestart.failed.length
       ? `${runtimeRestart.failed.length} 个已驻留的 Codex 子进程未能自动重启；请完全退出 ORCA 后再继续这些会话。`
       : ''

@@ -91,6 +91,16 @@ CC Switch 和本工具修改的都是 Codex 全局配置与**已存在**会话�
 
 1.1.0 的**自动迁移模式**就是为此设计：常驻托盘监听 ORCA/Codex 数据库变更（含轮询兜底），只要当前默认通道是 QCode，就在会话回复结束后自动执行与手动按钮完全相同的迁移；默认通道是官方订阅时完全静默，不会跟用户的显式选择“打架”。
 
+### 2.6 切回官方订阅后，个别会话仍“未登录”401（驻留进程缓存过期登录态）
+
+另一个复发场景：**从 QCode 切回官方订阅后，大部分会话正常，但某一个仍报 `Codex isn't signed in` / `401 Missing bearer`**，且 Details 的 url 是 `https://api.openai.com/v1/responses`。
+
+排查时会发现磁盘上一切都对：`config.toml` 的 `model_provider = "openai"`、该会话 rollout 首行和 Codex 索引也都是 `openai`、`auth.json` 存在且 access_token 未过期。问题出在**那个会话对应的驻留 Codex `app-server` 进程把一份过期/失效的登录态缓存在内存里**（例如 `id_token` 已过期），于是它发请求时不带 Authorization 头，被 OpenAI 拒为 401。新起的进程会用 refresh_token 自动续期，所以别的会话正常。
+
+为什么旧版工具没修好它：旧版只重载“本次被迁移的线程”的驻留进程。这个会话的 provider 早已是 `openai`（上一次应用就迁好了），不在本次候选里；而它当前这个驻留进程偏偏是在两次应用之间被 ORCA 新起的，落进了空档，从未被重载。
+
+**1.1.1 的修复**：每次应用都会额外重载“provider 已一致、已停止回复、仍驻留”的 Codex `app-server`，清掉内存里的旧登录/旧通道缓存；即使是一次无变更的应用也会做这一步。所以遇到这种卡住的会话，直接再点一次“一键应用”即可，无需新建会话或重新登录。该重载不写文件、不建备份，只处理已停止回复且身份核验为 Codex `app-server` 的进程。
+
 ## 3. 直接使用本项目修复
 
 ### 适用前提
@@ -170,6 +180,8 @@ CC Switch 和本工具修改的都是 Codex 全局配置与**已存在**会话�
 
 **1.1.0** 针对“ORCA 新建会话复发 401”的场景（真实环境中先后出现 53 条、59 条官方通道会话）加入自动迁移守护：监听数据库目录 + 10 秒轮询兜底 + 2 秒防抖，完全复用手动应用的备份/事务/原位写入/回滚/安全重载路径；默认官方通道时静默、运行中跳过、失败指数退避、连败 3 次暂停、自动备份保留 20 份、单实例锁防止新旧实例并发写配置。测试扩展到 17 个单元测试和 4 个 Electron/打包版 CDP 端到端测试（含“开启自动迁移后插入新官方线程自动完成迁移”），全部在 Windows 实测通过。
 
+**1.1.1** 修复“切回官方订阅后个别会话仍 401”的驻留进程缓存空档：真实案例中默认通道、rollout、索引、登录 token 全部正确，唯独一个在两次应用之间新起的驻留 `app-server` 缓存了过期登录态。修复后每次应用（含无变更应用）都会重载 provider 已一致但仍驻留的已停止 Codex 进程。单元测试增至 19 个，4 个打包版 CDP 端到端测试在 Windows 实测通过。
+
 ## 6. 适用边界
 
 - 本工具处理的是 **provider 元数据、Windows 文件占用和驻留进程缓存**，不能修复错误的 Base URL、失效 Key、余额不足或供应商服务端故障。
@@ -191,4 +203,4 @@ It addresses these specific problems:
 - CC Switch loopback routing `http://127.0.0.1:15721/v1` rejected by an HTTPS-only validator;
 - **the 401 keeps coming back on every newly created ORCA Codex session** (`Codex is out of usage`), because ORCA creates new sessions with its own selected official account and ignores the global `config.toml` provider.
 
-Version 1.0.1 patches only the rollout provider field in place, updates the SQLite index transactionally, skips active turns, and safely reloads settled Codex app-server processes after validating their identity. Version 1.0.2 allows HTTP only for loopback hosts and probes the local route before any write. Version 1.1.0 adds an auto-migration tray daemon that watches the ORCA/Codex SQLite directories and automatically migrates newly created official-provider threads whenever the default provider is QCode — same backup/transaction/in-place-write path as the manual button, skipping running turns, exponential backoff, pause after three consecutive failures, retention of the last 20 auto backups, and a single-instance lock so two app copies can never race on the same config.
+Version 1.0.1 patches only the rollout provider field in place, updates the SQLite index transactionally, skips active turns, and safely reloads settled Codex app-server processes after validating their identity. Version 1.0.2 allows HTTP only for loopback hosts and probes the local route before any write. Version 1.1.0 adds an auto-migration tray daemon that watches the ORCA/Codex SQLite directories and automatically migrates newly created official-provider threads whenever the default provider is QCode — same backup/transaction/in-place-write path as the manual button, skipping running turns, exponential backoff, pause after three consecutive failures, retention of the last 20 auto backups, and a single-instance lock so two app copies can never race on the same config. Version 1.1.1 fixes a residual gap where, after switching back to the official subscription, one session still shows `Codex isn't signed in` / `401 Missing bearer` even though `config.toml`, the rollout, the SQLite index and `auth.json` are all correct: a resident Codex `app-server` (often spawned between two applies) cached an expired login state in memory, and because its on-disk provider already matched the target it was never reloaded. Every apply now also reloads settled resident app-servers whose provider already matches — including a no-op apply — clearing the stale in-memory auth/provider cache without writing files or creating backups.
