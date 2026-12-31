@@ -4,7 +4,7 @@
 
 原 Windows/Python/VBS 版本保留在上级目录，未修改或删除。本目录是独立的 Electron + React + TypeScript 跨平台实现。
 
-本地源码、锁文件、测试、打包配置、GitHub Actions 和文档均已建立。GitHub 公有仓库已创建，`main` 已推送；`v1.0.1` Release 已包含 Windows 修复版安装包，公开故障案例见 `docs/TROUBLESHOOTING.md`。Notion 尚未同步，仍需项目所有者单独批准。
+本地源码、锁文件、测试、打包配置、GitHub Actions 和文档均已建立。GitHub 公有仓库已创建，`main` 已推送；`v1.0.2` Release 已包含 Windows 修复版安装包，公开故障案例见 `docs/TROUBLESHOOTING.md`。Notion 尚未同步，仍需项目所有者单独批准。
 
 ## 已验证事实
 

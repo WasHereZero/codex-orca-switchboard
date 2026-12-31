@@ -1,5 +1,13 @@
 # 远程同步与发布记录
 
+## 已完成：GitHub v1.0.2（2026-12-31）
+
+- 分支：`main`；修复提交：`f50ea44`（CC Switch 回环 HTTP 路由兼容、应用前连接预检、回归测试及故障案例）。
+- Release：`v1.0.2`；资产包含 Windows x64 NSIS 安装版和 portable 便携版。
+- 可检索症状：CC Switch 使用 `http://127.0.0.1:15721/v1`，旧版误报“QCode 地址必须是有效的 HTTPS 地址”，导致迁移未执行及 ORCA 旧会话继续 401。
+- 验证：12 个单元测试、3 个 Electron/打包版 CDP 测试通过；npm 官方审计 0 vulnerabilities；原 ORCA 会话最终 `settled + success`。
+- 项目所有者已授权后续修复在验证通过后直接提交、push 和发布 Release，详见下方持续发布授权与边界。
+
 ## 已完成：GitHub v1.0.1（2026-12-30）
 
 - 分支：`main`；修复提交：`d74cd4a`（Windows 原位 rollout 修改、运行时安全重载、回归测试及公开故障案例）。
