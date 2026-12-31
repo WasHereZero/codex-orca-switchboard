@@ -7,7 +7,7 @@
   - portable SHA-256 `81c4ed4ce009547f738556d7e2fde08a1429fa7c4bb6c4033fe4425941ee0e6c`（110903197 B）
   - setup SHA-256 `eeb0892bdcc4e8e62c6008c31f4b68f583ee0350067c85de43cdcabd7d52f451`（122241042 B）
 - 可检索症状：从 QCode 切回官方订阅后，个别 ORCA 会话仍 `Codex isn't signed in` / `401 Missing bearer`（url=api.openai.com），而 config/rollout/索引/auth.json 均正确——驻留进程缓存过期登录态，且其 provider 已一致故旧版不重载。
-- 验证：19 个单元测试、4 个 Electron/打包版 CDP 测试通过；真实卡住会话的过期驻留进程已安全清除；1.1.1 便携版已部署运行，旧 1.1.0 便携版按持续授权删除。
+- 验证：19 个单元测试、4 个 Electron/打包版 CDP 测试通过；真实卡住会话的过期驻留进程已安全清除；1.1.1 便携版已部署运行，旧 1.1.0 便携版按持续授权删除。原卡住会话经用户确认恢复正常回复。
 
 ## 已完成：GitHub v1.1.0（2026-12-31）
 

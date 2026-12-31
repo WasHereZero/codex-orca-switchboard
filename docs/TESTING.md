@@ -20,6 +20,7 @@
 | `npm run dist` | Windows NSIS 安装版与 portable 便携版分别生成 | 通过 |
 | Windows 真实生产迁移 | 3 条已停止回复的官方残留会话迁移到 QCode | 2 个驻留 Codex 子进程安全重载；官方残留 0；原 ORCA 会话随后成功回复 |
 | Windows 真实生产迁移（1.0.2） | QCode 直连预检及 53 条已停止回复会话迁移 | 预检 HTTP 200；1 个驻留子进程安全重载；官方残留 0；原 ORCA 会话最终状态 `settled + success` |
+| Windows 真实生产修复（1.1.1） | 切回官方订阅后个别会话缓存过期登录态仍 401 | 核验身份后安全重载该驻留 `app-server`；原卡住会话经用户确认恢复正常回复 |
 | `npm ci --registry=https://registry.npmjs.org` | 官方地址锁文件、干净可复现安装 | 348 packages；0 vulnerabilities |
 | `npm audit --registry=https://registry.npmjs.org` | 全部直接与间接依赖 | 0 vulnerabilities |
 
