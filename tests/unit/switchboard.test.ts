@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -120,6 +122,60 @@ describe('SwitchboardService isolated integration', () => {
     expect(stopped).toEqual([])
     expect(result.restartedRuntimes).toBe(0)
     expect(result.runtimeWarning).toContain('未能自动重启')
+  })
+
+  it('accepts a running CC Switch loopback HTTP route and probes it before applying', async () => {
+    let connections = 0
+    const listener = createServer((socket) => { connections += 1; socket.end() })
+    listener.listen(0, '127.0.0.1')
+    await once(listener, 'listening')
+    try {
+      const address = listener.address()
+      if (!address || typeof address === 'string') throw new Error('Missing test listener address')
+      const baseUrl = `http://127.0.0.1:${address.port}/v1`
+      writeFileSync(fixture.configPath, readFileSync(fixture.configPath, 'utf8').replace('https://qcode.invalid/openai', baseUrl))
+      fixture.addThread({ id: 'routed' })
+      const service = new SwitchboardService({ env: fixture.env })
+      const result = await service.apply({ target: 'qcode', migrate: true })
+      expect(connections).toBe(1)
+      expect(result.changedThreads).toBe(1)
+      expect(providerOf('routed')).toBe('custom')
+      expect(readFileSync(fixture.configPath, 'utf8')).toContain(`base_url = "${baseUrl}"`)
+    } finally {
+      await new Promise<void>((resolve, reject) => listener.close((error) => { if (error) reject(error); else resolve() }))
+    }
+  })
+
+  it('rejects a stopped CC Switch local route before writing or creating backups', async () => {
+    fixture.addThread({ id: 'settled' })
+    writeFileSync(fixture.configPath, readFileSync(fixture.configPath, 'utf8').replace('https://qcode.invalid/openai', 'http://127.0.0.1:15721/v1'))
+    const before = readFileSync(fixture.configPath, 'utf8')
+    const service = new SwitchboardService({
+      env: fixture.env,
+      probeLocalRoute: async () => { throw new Error('connect ECONNREFUSED') },
+    })
+    await expect(service.apply({ target: 'qcode', migrate: true })).rejects.toThrow('未修改任何配置')
+    expect(readFileSync(fixture.configPath, 'utf8')).toBe(before)
+    expect(providerOf('settled')).toBe('openai')
+    expect(rolloutProvider('settled')).toBe('openai')
+    expect(existsSync(join(fixture.codexHome, 'backups'))).toBe(false)
+  })
+
+  it('rejects non-loopback HTTP and loopback-looking attacker hostnames without probing', async () => {
+    fixture.addThread({ id: 'settled' })
+    const before = readFileSync(fixture.configPath, 'utf8')
+    let probed = false
+    const service = new SwitchboardService({
+      env: fixture.env,
+      probeLocalRoute: async () => { probed = true },
+    })
+    for (const baseUrl of ['http://api.qcode.cc/openai', 'http://127.0.0.1.evil.invalid/v1']) {
+      await expect(service.apply({ target: 'qcode', migrate: true, baseUrl })).rejects.toThrow('必须使用 HTTPS')
+    }
+    expect(probed).toBe(false)
+    expect(readFileSync(fixture.configPath, 'utf8')).toBe(before)
+    expect(providerOf('settled')).toBe('openai')
+    expect(existsSync(join(fixture.codexHome, 'backups'))).toBe(false)
   })
 
   it('rejects an official switch before writing when login is absent', async () => {

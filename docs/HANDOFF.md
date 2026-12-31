@@ -9,20 +9,21 @@
 ## 已验证事实
 
 - TypeScript 严格类型检查通过。
-- 9 个 Vitest 隔离测试通过。
+- 12 个 Vitest 隔离测试通过。
 - Electron 生产构建通过。
-- 2 个 Playwright Electron CDP 端到端测试通过，分别覆盖源码生产构建和打包后的 Windows EXE，均使用真实 IPC 和临时数据库。
+- 3 个 Playwright Electron CDP 端到端测试通过，覆盖源码生产构建、打包后的 Windows EXE，以及打包版通过真实 UI/IPC 使用 CC Switch 回环 HTTP 路由。
 - CDP 测试断言真实 Codex 配置哈希在测试前后不变。
 - Windows unpacked、NSIS 安装版和 portable 便携版均已生成，两个 EXE 使用独立文件名。
 - 官方 npm 安全审计在锁定修补版间接依赖后为 0 vulnerabilities；随后完整类型、单元和 CDP 测试再次通过。
 - 1.0.1 已完成真实 Windows 生产迁移：3 条已停止回复的官方残留会话切到 QCode，2 个驻留 Codex 子进程安全重载，官方残留变为 0；原 ORCA 会话随后成功回复。
-- 已补充 rollout 文件占用、文件身份与历史保持、`open` 回合保护以及非 Codex 进程保护测试；详细案例见 `docs/TROUBLESHOOTING.md`。
+- 1.0.2 已完成真实 Windows 验证：QCode 直连预检 HTTP 200，53 条已停止回复会话迁移，官方残留变为 0；原 ORCA 会话最终状态为 `settled + success`。
+- 已补充 rollout 文件占用、文件身份与历史保持、`open` 回合保护、非 Codex 进程保护及 CC Switch 回环 HTTP 路由测试；详细案例见 `docs/TROUBLESHOOTING.md`。
 
 ## 当前未验证
 
 - macOS/Linux 真实构建和启动，只有路径测试及三平台 CI 配置。
 - Windows 安装版和便携版尚未进行人工安装/启动验收；打包后的 win-unpacked EXE 已通过 CDP 测试。
-- macOS/Linux 的真实生产迁移尚未验证；Windows 1.0.1 已完成上述真实案例验证。
+- macOS/Linux 的真实生产迁移尚未验证；Windows 1.0.1 和 1.0.2 已完成上述真实案例验证。
 - 安装包签名、公证和自动更新。
 
 ## 交接给其他 AI
@@ -32,7 +33,7 @@
 3. 所有实验继续使用 `tests/fixture.ts` 的临时目录，不得直接写真实配置。
 4. 重构后重跑 `docs/TESTING.md` 中的测试矩阵。
 5. 将审批结论、修改提交和未解决风险追加到本文件。
-6. 任何远程发送前单独询问项目所有者。
+6. 项目所有者已持续授权：每次修复验证通过后，直接提交、push `main` 并发布对应 GitHub Release；创建新仓库、修改 remote、改变可见性、同步 Notion 或上传敏感数据仍需单独批准。
 
 ## 备份与隐私
 

@@ -4,6 +4,7 @@ import { constants, existsSync } from 'node:fs'
 import { access, copyFile, chmod, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { createConnection } from 'node:net'
 import { parse } from 'smol-toml'
 import type {
   ApplyRequest,
@@ -35,6 +36,7 @@ interface ServiceOptions {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   fetchImpl?: typeof fetch
+  probeLocalRoute?: (baseUrl: string) => Promise<void>
   describeProcess?: (pid: number) => Promise<string>
   stopProcess?: (pid: number) => Promise<void>
 }
@@ -124,6 +126,15 @@ function replaceSectionKey(text: string, section: string, key: string, value: st
   return lines.join(eol)
 }
 
+function loopbackHostname(hostname: string): boolean {
+  const normalized = hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  return normalized === '127.0.0.1' || normalized === 'localhost' || normalized === '::1'
+}
+
+function loopbackHttpUrl(url: URL): boolean {
+  return url.protocol === 'http:' && loopbackHostname(url.hostname)
+}
+
 function validateBaseUrl(raw: string): string {
   const value = raw.trim().replace(/\/+$/, '')
   if (value.length > 2048) throw new PanelError('QCode 地址过长')
@@ -133,10 +144,32 @@ function validateBaseUrl(raw: string): string {
   } catch {
     throw new PanelError('QCode 地址无效')
   }
-  if (url.protocol !== 'https:' || !url.hostname || url.search || url.hash || url.username || url.password) {
-    throw new PanelError('QCode 地址必须是有效的 HTTPS 地址，且不能携带凭据或查询参数')
+  const secureTransport = url.protocol === 'https:' || loopbackHttpUrl(url)
+  if (!secureTransport || !url.hostname || url.search || url.hash || url.username || url.password) {
+    throw new PanelError('QCode 地址必须使用 HTTPS；仅 127.0.0.1、localhost 或 ::1 的本机路由可使用 HTTP，且不能携带凭据或查询参数')
   }
   return value
+}
+
+async function probeLocalRouteEndpoint(baseUrl: string): Promise<void> {
+  const url = new URL(baseUrl)
+  const hostname = url.hostname.replace(/^\[|\]$/g, '')
+  const port = Number(url.port || '80')
+  await new Promise<void>((resolve, reject) => {
+    const socket = createConnection({ host: hostname, port })
+    let finished = false
+    const finish = (error?: Error) => {
+      if (finished) return
+      finished = true
+      socket.destroy()
+      if (error) reject(error)
+      else resolve()
+    }
+    socket.setTimeout(5000)
+    socket.once('connect', () => finish())
+    socket.once('timeout', () => finish(new Error('连接超时')))
+    socket.once('error', (error) => finish(error))
+  })
 }
 
 function outputText(data: unknown): string {
@@ -178,6 +211,7 @@ export class SwitchboardService {
   private readonly env: NodeJS.ProcessEnv
   private readonly platform: NodeJS.Platform
   private readonly fetchImpl: typeof fetch
+  private readonly probeLocalRoute: (baseUrl: string) => Promise<void>
   private readonly describeProcess: (pid: number) => Promise<string>
   private readonly stopProcess: (pid: number) => Promise<void>
 
@@ -185,6 +219,7 @@ export class SwitchboardService {
     this.env = options.env || process.env
     this.platform = options.platform || process.platform
     this.fetchImpl = options.fetchImpl || globalThis.fetch
+    this.probeLocalRoute = options.probeLocalRoute || probeLocalRouteEndpoint
     this.describeProcess = options.describeProcess || ((pid) => describeNativeProcess(pid, this.platform))
     this.stopProcess = options.stopProcess || (async (pid) => { process.kill(pid, 'SIGTERM') })
   }
@@ -389,6 +424,17 @@ export class SwitchboardService {
     }
   }
 
+  private async assertLocalRouteReady(baseUrl: string): Promise<void> {
+    const url = new URL(baseUrl)
+    if (!loopbackHttpUrl(url)) return
+    try {
+      await this.probeLocalRoute(baseUrl)
+    } catch (error) {
+      const detail = (error instanceof Error ? error.message : String(error)).slice(0, 200)
+      throw new PanelError(`无法连接本机路由 ${url.host}（${detail}）。若使用 CC Switch，请先在 Codex 页面点击“开始路由”，或在“设置 → 本地路由”启动服务；未修改任何配置。`)
+    }
+  }
+
   async apply(request: ApplyRequest): Promise<ApplyResult> {
     const target = TARGETS[request.target]
     if (!target) throw new PanelError('不支持的目标通道')
@@ -402,6 +448,7 @@ export class SwitchboardService {
       token = (request.token || custom.experimental_bearer_token || '').trim()
       if (token.length > 8192) throw new PanelError('QCode Key 过长')
       if (!token) throw new PanelError('尚未配置 QCode Key')
+      await this.assertLocalRouteReady(baseUrl)
     } else if (!await fileExists(paths.authPath)) {
       throw new PanelError('官方订阅当前未登录；请先恢复 Codex 官方登录，再切换')
     }

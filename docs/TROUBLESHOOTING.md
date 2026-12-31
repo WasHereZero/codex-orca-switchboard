@@ -36,7 +36,7 @@ EPERM: operation not permitted, rename
 
 这些现象容易让人误以为 QCode 地址或 API Key 配错了。实际上，**全局配置正确并不代表已有会话已经切换。**
 
-## 2. 根因：同一个问题可能有三层
+## 2. 根因：同一个问题可能有多个层面
 
 ### 2.1 已有会话保存了自己的 provider
 
@@ -62,6 +62,24 @@ ORCA 中的会话显示 `settled`，只表示当前回复已经结束，不代�
 
 当 ORCA/Codex 仍持有原文件时，Windows 可能返回 `EPERM`。这不是 QCode 连接错误，而是本地文件替换方式不适配 Windows 的占用语义。
 
+### 2.4 CC Switch 本地路由被 HTTPS-only 校验误拒
+
+CC Switch 的 Codex 路由模式会把 live 配置写成：
+
+```text
+http://127.0.0.1:15721/v1
+```
+
+这是官方支持的本机路由地址，真实上游 Key 由 CC Switch 在转发时注入。1.0.1 及更早版本一刀切要求 HTTPS，因此会出现：
+
+```text
+应用失败：QCode 地址必须是有效的 HTTPS 地址，且不能携带凭据或查询参数
+```
+
+此时迁移尚未执行，旧会话仍可能请求 `api.openai.com` 并报 401。1.0.2 仅允许 `127.0.0.1`、`localhost`、`::1` 使用 HTTP；其他主机仍强制 HTTPS。应用前还会探测本机端口，服务未启动时提示先在 CC Switch 启动路由，且不写入配置或会话。
+
+如果当前供应商是 Responses 原生直连，则不需要开启本地路由，使用其远程 HTTPS Base URL 即可。不要为了绕过校验，把一个当前未监听的回环地址填进去。
+
 ## 3. 直接使用本项目修复
 
 ### 适用前提
@@ -74,7 +92,7 @@ ORCA 中的会话显示 `settled`，只表示当前回复已经结束，不代�
 
 1. 启动 **Codex ORCA Switchboard**。
 2. 选择 **QCode**。
-3. 检查 Base URL，例如 `https://api.qcode.cc/openai`。
+3. 检查 Base URL：直连使用供应商提供的 HTTPS 地址；CC Switch 路由模式可使用 `http://127.0.0.1:15721/v1`，但必须先在 CC Switch 启动路由服务。
 4. API Key 留空可沿用本机已经保存的 Key；只有需要更换时才填写。
 5. 保持 **同步迁移现有 ORCA Codex 会话** 开启。
 6. 点击 **一键应用**。

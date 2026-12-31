@@ -1,6 +1,6 @@
 {
   "name": "codex-orca-switchboard",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Cross-platform local Codex and ORCA provider switchboard",
   "license": "UNLICENSED",

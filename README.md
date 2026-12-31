@@ -2,13 +2,13 @@
 
 跨平台本地桌面工具，用于在 **QCode（`custom`）** 与 **OpenAI 官方订阅（`openai`）** 之间切换 Codex provider，并同步迁移已停止的 ORCA Codex 会话。
 
-> **典型使用场景：**Codex 官方订阅额度耗尽后，CC Switch 已经切到 QCode，但 ORCA 原会话仍请求 `api.openai.com`，出现 `401 Missing bearer or basic authentication in header` 或 `Codex isn't signed in`。本工具可以保留原会话和全部上下文，不需要新建对话。Windows 迁移 rollout 时的 `EPERM: operation not permitted, rename` 也在 1.0.1 中修复。
+> **典型使用场景：**Codex 官方订阅额度耗尽后，CC Switch 已经切到 QCode，但 ORCA 原会话仍请求 `api.openai.com`，出现 `401 Missing bearer or basic authentication in header` 或 `Codex isn't signed in`。本工具可以保留原会话和全部上下文，不需要新建对话。Windows 迁移 rollout 时的 `EPERM: operation not permitted, rename` 已在 1.0.1 中修复；CC Switch 本地路由 `http://127.0.0.1:15721/v1` 被 HTTPS 校验误拒的问题已在 1.0.2 中修复。
 >
 > **完整报错案例、根因和直接使用步骤：[ORCA Codex 401 / Windows EPERM 故障排查](docs/TROUBLESHOOTING.md)。**
 
 ## 直接使用
 
-- **Windows：**从 [v1.0.1 Release](https://github.com/WasHereZero/codex-orca-switchboard/releases/tag/v1.0.1) 下载 NSIS 安装版或 portable 便携版；便携版无需安装。
+- **Windows：**从 [Release 页面](https://github.com/WasHereZero/codex-orca-switchboard/releases) 下载最新可用的 NSIS 安装版或 portable 便携版；便携版无需安装。
 - **从源码运行：**安装 Node.js 22.23+ 和 npm 10+，执行 `npm ci`，再执行 `npm run dev`。
 - **遇到 401 或 EPERM：**先阅读 [完整故障案例与排查步骤](docs/TROUBLESHOOTING.md)，不要急着删除原会话或反复点击官方 `Sign in`。
 
@@ -28,6 +28,7 @@
 - 保留原会话 ID、全部对话历史、模型、推理强度、任务和项目文件，只修改 provider 相关字段。
 - 修改 Codex 数据库和 rollout 前自动备份；失败时回滚已改 provider。
 - rollout 仅原位修改首行 provider，Windows 文件被占用时也不通过 rename 替换文件。
+- 支持 QCode HTTPS 直连和 CC Switch 本机 HTTP 路由；HTTP 仅限回环地址，路由未启动时在任何写入前停止。
 - 正在运行的会话会被跳过，不在回复中途改写；已停止回复的 Codex 子进程会在迁移后安全重启以加载新通道。
 - 已保存的 API Key 只在 Electron 主进程读取，不返回 React 页面。
 - 官方登录文件缺失时拒绝切到官方通道，避免制造 401。
@@ -35,7 +36,7 @@
 
 ## English problem summary
 
-**Codex ORCA Switchboard** migrates existing ORCA Codex conversations between OpenAI and QCode/custom OpenAI-compatible providers without losing chat history. It is designed for cases where CC Switch already uses QCode but an old ORCA thread still calls `api.openai.com` and returns `401 Missing bearer authentication`. Version 1.0.1 also fixes Windows `EPERM rename` failures by patching only the rollout provider field in place, updating the Codex SQLite index transactionally, skipping active turns, and safely reloading settled Codex app-server processes.
+**Codex ORCA Switchboard** migrates existing ORCA Codex conversations between OpenAI and QCode/custom OpenAI-compatible providers without losing chat history. It is designed for cases where CC Switch already uses QCode but an old ORCA thread still calls `api.openai.com` and returns `401 Missing bearer authentication`. Version 1.0.1 fixes Windows `EPERM rename` failures by patching only the rollout provider field in place, updating the Codex SQLite index transactionally, skipping active turns, and safely reloading settled Codex app-server processes. Version 1.0.2 accepts CC Switch loopback HTTP routing such as `http://127.0.0.1:15721/v1`, while retaining HTTPS-only validation for remote hosts and checking local route connectivity before any write.
 
 See the bilingual [ORCA Codex 401 / Windows EPERM troubleshooting guide](docs/TROUBLESHOOTING.md) for symptoms, root causes, and a reusable repair algorithm.
 

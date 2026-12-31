@@ -126,6 +126,7 @@ export default function App() {
           {selected === 'qcode' && <div className="settings">
             <h3>QCode 连接设置</h3>
             <div className="field"><label htmlFor="base-url">Base URL</label><input id="base-url" type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} spellCheck={false} autoComplete="off" placeholder="https://api.qcode.cc/openai" /></div>
+            <p className="section-note">支持 QCode HTTPS 直连和 CC Switch 本机路由（如 http://127.0.0.1:15721/v1）。使用本机路由前，必须先在 CC Switch 中启动路由服务。</p>
             <div className="field"><label htmlFor="api-key">API Key（留空沿用当前 Key）</label><input id="api-key" type="password" value={token} onChange={(event) => setToken(event.target.value)} spellCheck={false} autoComplete="new-password" placeholder="仅在需要更换 Key 时填写" /></div>
           </div>}
 

@@ -6,19 +6,20 @@
 - **真实 IPC**：E2E 不 mock Electron 主进程，使用生产构建和真实 `SwitchboardService`。
 - **无 Computer Use**：Playwright Electron 通过 Chrome DevTools Protocol（CDP）驱动隐藏窗口。
 - **真实配置对照**：E2E 在测试前后计算用户真实 `config.toml` 的 SHA-256，必须一致。
-- **网络隔离**：单元测试中的 QCode 请求使用注入的伪 fetch；E2E 不点击真实 QCode 测试按钮。
+- **网络隔离**：单元测试中的外部 QCode 请求使用注入的伪 fetch；本机路由测试使用临时 TCP 回环监听，不访问外部网络；E2E 不点击真实 QCode 测试按钮。
 
 ## 已执行命令
 
 | 命令 | 覆盖 | 本地结果 |
 | --- | --- | --- |
 | `npm run typecheck` | 全部 TypeScript 严格类型检查 | 通过 |
-| `npm run test:unit` | 9 项隔离测试 | 9/9 通过 |
+| `npm run test:unit` | 12 项隔离测试 | 12/12 通过 |
 | `npm run build` | main、preload、renderer 生产构建 | 通过 |
-| `npm run test:e2e` | 源码版与打包 EXE 的 Electron CDP + 真实 IPC/UI | 2/2 通过 |
+| `npm run test:e2e` | 源码版与打包 EXE 的 Electron CDP + 真实 IPC/UI，包括 CC Switch 回环 HTTP 路由 | 3/3 通过 |
 | `npm run pack` | Windows unpacked 打包 | 通过 |
 | `npm run dist` | Windows NSIS 安装版与 portable 便携版分别生成 | 通过 |
 | Windows 真实生产迁移 | 3 条已停止回复的官方残留会话迁移到 QCode | 2 个驻留 Codex 子进程安全重载；官方残留 0；原 ORCA 会话随后成功回复 |
+| Windows 真实生产迁移（1.0.2） | QCode 直连预检及 53 条已停止回复会话迁移 | 预检 HTTP 200；1 个驻留子进程安全重载；官方残留 0；原 ORCA 会话最终状态 `settled + success` |
 | `npm ci --registry=https://registry.npmjs.org` | 官方地址锁文件、干净可复现安装 | 348 packages；0 vulnerabilities |
 | `npm audit --registry=https://registry.npmjs.org` | 全部直接与间接依赖 | 0 vulnerabilities |
 
@@ -35,8 +36,11 @@
 9. rollout 在另一文件句柄保持打开时仍能原位修改，文件身份和首行后的历史不变，不遗留临时替换文件。
 10. 已停止回复的 Codex `app-server` 会安全重载；`open` 回合被视为运行中并跳过。
 11. 非 Codex 或无法确认身份的进程不会被终止，并返回手动重载警告。
+12. CC Switch 回环 HTTP 路由在真实临时 TCP 监听可连接时允许应用。
+13. 本机路由连接失败时，在备份、配置、数据库和 rollout 写入之前停止。
+14. 非回环 HTTP 及 `127.0.0.1.evil.invalid` 一类欺骗性主机名被拒绝，且不触发连接探测。
 
-其中部分断言合并在同一个测试用例中，因此测试计数为 9，而不是断言数量。
+其中部分断言合并在同一个测试用例中，因此测试计数为 12，而不是断言数量。
 
 ## Electron CDP 测试
 
@@ -51,6 +55,7 @@
 - 页面标题与真实状态加载；
 - 页面无 Node `require` 权限；
 - 点击“一键应用”后真实临时配置改变；
+- 打包版通过真实 UI/IPC 使用 CC Switch 回环 HTTP 地址成功应用；
 - 运行中线程被跳过；
 - 再次点击显示无变更；
 - 浏览器 `pageerror` 和 `console.error` 均为空；
